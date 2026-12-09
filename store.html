@@ -73,7 +73,7 @@ textarea{min-height:76px;resize:vertical}
 
 main{max-width:640px;margin:0 auto;padding:12px 12px 150px}
 .nav{position:fixed;bottom:0;left:0;right:0;z-index:30;background:#fff;border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom)}
-.nav button{flex:1;border:0;background:none;padding:8px 0 9px;font-size:11px;color:var(--sub);display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer}
+.nav button{flex:1;border:0;background:none;padding:8px 0 9px;font-size:10px;color:var(--sub);display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer}
 .nav button .ic{font-size:20px;line-height:1}
 .nav button.on{color:var(--pri);font-weight:700}
 .datebar{display:flex;gap:6px;align-items:center}
@@ -121,6 +121,45 @@ main{max-width:640px;margin:0 auto;padding:12px 12px 150px}
 .ledger td.n,.ledger th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .ledger tr.sub td{background:#f8faf9;font-weight:700}
 .ledger .in{color:var(--blue)}.ledger .out{color:var(--red)}
+.nav button .ic{font-size:19px}
+.closedbox{display:flex;align-items:center;gap:8px;margin-top:10px;padding:9px 12px;border-radius:9px;background:#f3f4f6;font-weight:600;font-size:14px}
+.closedbox input{width:20px;height:20px}
+.temprow{display:flex;align-items:center;gap:8px}
+.temprow input{flex:1;font-size:22px;text-align:center;font-weight:700}
+.temprow .u{font-size:18px;font-weight:700}
+.tempwarn{color:var(--red);font-size:13px;font-weight:600;margin-top:4px}
+.kb-tbl{width:100%;border-collapse:collapse;font-size:12.5px}
+.kb-tbl th,.kb-tbl td{border-bottom:1px solid var(--line);padding:6px 4px;text-align:center;white-space:nowrap}
+.kb-tbl th{font-size:11px;color:var(--sub);font-weight:600}
+.kb-tbl tr.closed td{color:var(--sub);background:#fafafa}
+.kb-tbl tr.miss td{color:var(--amber)}
+.kb-tbl td.out{color:var(--red);font-weight:700}
+.kb-tbl tr.sun td:first-child{color:var(--red)}.kb-tbl tr.sat td:first-child{color:var(--blue)}
+.dl2{display:grid;grid-template-columns:10em 1fr;gap:5px 10px;font-size:13.5px}
+.dl2 dt{color:var(--sub)}.dl2 dd{margin:0;word-break:break-all}
+.ph-row{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0;background:#fafafa}
+.ph-row .g2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.ph-row label{font-size:11px;color:var(--sub);display:block;margin-top:4px}
+.ph-row input,.ph-row select{padding:7px 8px;font-size:15px}
+#printArea{display:none}
+@media print{
+  @page{size:A4 portrait;margin:12mm}
+  body{background:#fff}
+  body>*:not(#printArea){display:none!important}
+  #printArea{display:block;color:#000;font-size:10.5pt}
+  #printArea h1{font-size:20pt;text-align:center;margin:30mm 0 14mm;letter-spacing:.3em}
+  #printArea h2{font-size:13pt;margin:0 0 4mm}
+  #printArea .pb{page-break-after:always}
+  #printArea table{width:100%;border-collapse:collapse;margin-bottom:5mm}
+  #printArea th,#printArea td{border:1px solid #444;padding:1.6mm 2mm;font-size:9.5pt}
+  #printArea th{background:#eee;font-weight:600}
+  #printArea .info th{width:38%;text-align:left}
+  #printArea .lst td{text-align:center;padding:1.1mm 1mm}
+  #printArea .lst tr.closed td{color:#666}
+  #printArea .meta{display:flex;justify-content:space-between;font-size:9.5pt;margin-bottom:3mm}
+  #printArea .stamp{display:flex;justify-content:flex-end;gap:0;margin-top:4mm}
+  #printArea .stamp div{border:1px solid #444;width:24mm;height:24mm;font-size:8.5pt;text-align:center;padding-top:1mm}
+}
 </style>
 </head>
 <body>
@@ -137,19 +176,28 @@ main{max-width:640px;margin:0 auto;padding:12px 12px 150px}
       <button class="btn sm" id="dToday">今日</button>
     </div>
     <div class="between" style="margin-top:8px"><span class="muted small" id="sDow"></span><span class="chip" id="sStatus">未提出</span></div>
+    <label class="closedbox"><input type="checkbox" id="sClosed"> この日は休業日（売上・客数の入力なし）</label>
   </div>
+  <div class="card">
+    <h3>冷所温度（冷蔵庫）</h3>
+    <div class="temprow" style="margin-top:8px"><input type="text" inputmode="decimal" id="sFridge" placeholder="例 5.0"><span class="u">℃</span></div>
+    <div class="hint">冷蔵庫の温度計の値を入力（管理範囲 <span id="frRange"></span>）。マイナスは「-」を付けて入力</div>
+    <div class="tempwarn hidden" id="frWarn"></div>
+  </div>
+  <div id="salesOpen">
   <div id="salesGroups"></div>
   <div class="card">
     <h3>照合チェック</h3>
     <div class="check" style="margin-top:8px">
       <span>入金合計</span><span class="v" id="ckIn">¥0</span>
-      <span>販売合計 − 返金合計</span><span class="v" id="ckNet">¥0</span>
+      <span>販売合計</span><span class="v" id="ckNet">¥0</span>
     </div>
     <div class="check" style="margin-top:6px;font-size:13px;color:var(--sub)">
       <span>保険売上（計）※返金控除後</span><span class="v" id="ckIns">¥0</span>
       <span>保険外売上（計）※返金控除後</span><span class="v" id="ckNon">¥0</span>
     </div>
     <div class="diffbox ok" id="ckDiff"><span>差額</span><span>¥0</span></div>
+    <div class="hint">返金は同じ科目の中で差し引くため、照合（入金合計＝販売合計）には含めません</div>
     <div class="row" style="margin-top:8px">
       <label for="f_cashOverShort">現金過不足</label>
       <button type="button" class="btn pm" id="osSign">＋</button>
@@ -160,6 +208,7 @@ main{max-width:640px;margin:0 auto;padding:12px 12px 150px}
   <div class="card">
     <h3>客数（処方箋枚数）<span class="tot" id="rxTotal">0枚</span></h3>
     <div id="rxRows"></div>
+  </div>
   </div>
   <div class="card">
     <div class="field"><label for="sComment">コメント（メモ）</label><textarea id="sComment" placeholder="特記事項、引継ぎなど"></textarea></div>
@@ -258,6 +307,22 @@ main{max-width:640px;margin:0 auto;padding:12px 12px 150px}
   <div class="card"><h3>この月の報告状況<span class="tot" id="rcTotal">¥0</span></h3><div id="rcList" style="margin-top:6px"></div></div>
 </section>
 
+<!-- ========== 管理簿 ========== -->
+<section id="tab-kb" class="tab hidden">
+  <div class="card">
+    <div class="flex"><input type="month" id="kbMonth" style="flex:1"></div>
+    <div class="flex" style="margin-top:8px">
+      <button class="btn" style="flex:1" id="kbPrintList">🖨 月次一覧を印刷</button>
+      <button class="btn" style="flex:1" id="kbPrintCover">🖨 表紙を印刷</button>
+    </div>
+  </div>
+  <div id="kbBody"></div>
+  <div class="card">
+    <div class="between"><h3 style="margin:0">薬局情報（管理簿の表紙）</h3><button class="btn sm pri" id="kbEdit">編集</button></div>
+    <div id="kbInfo" style="margin-top:10px"></div>
+  </div>
+</section>
+
 <!-- ========== 設定 ========== -->
 <section id="tab-set" class="tab hidden">
   <div class="notice info hidden" id="setFirst">はじめに店舗の設定をしてください。</div>
@@ -276,6 +341,7 @@ main{max-width:640px;margin:0 auto;padding:12px 12px 150px}
   </div>
 </section>
 </main>
+<div id="printArea"></div>
 
 <nav class="nav">
   <button data-tab="sales" class="on"><span class="ic">🧾</span>売上日報</button>
@@ -283,6 +349,7 @@ main{max-width:640px;margin:0 auto;padding:12px 12px 150px}
   <button data-tab="petty"><span class="ic">👛</span>小口現金</button>
   <button data-tab="rcp"><span class="ic">🏥</span>レセプト</button>
   <button data-tab="hist"><span class="ic">📅</span>履歴</button>
+  <button data-tab="kb"><span class="ic">📒</span>管理簿</button>
   <button data-tab="set"><span class="ic">⚙️</span>設定</button>
 </nav>
 
@@ -336,18 +403,32 @@ const SALES_HINTS = {
 };
 SALE_ITEMS.forEach(([s, rf, l]) => { SALES_HINTS[rf] = `「${l}」を返金した金額。${SALES_HINTS[s] ? '対象：' + SALES_HINTS[s] : ''}`; });
 const RX_FIELDS = [['rxEndo', '主クリニック'], ['rxHome', '在宅'], ['rxOther', '面処方']];
+// 冷所温度の管理範囲（℃）。範囲外は入力時と管理簿で注意表示
+const FRIDGE_RANGE = [2, 8];
+// 温度：空欄は ''、それ以外は小数1桁の数値
+const tempNum = v => {
+  const s = String(v ?? '').replace(/[０-９．]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[−ー－‐]/g, '-').replace(/[^\d.\-]/g, '');
+  if (s === '' || s === '-' || s === '.') return '';
+  const n = Number(s); return isFinite(n) ? Math.round(n * 10) / 10 : '';
+};
+const tempOut = t => t !== '' && t != null && (Number(t) < FRIDGE_RANGE[0] || Number(t) > FRIDGE_RANGE[1]);
+const isClosed = r => !!r && (r.closed === true || r.closed === '休業' || String(r.closed).toUpperCase() === 'TRUE');
 
 function calcSales(r) {
   const o = { date: String(r.date || ''), comment: String(r.comment || ''), staff: String(r.staff || '') };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(o.date)) throw new Error('日付が正しくありません');
+  o.closed = isClosed(r) ? '休業' : ''; o.fridgeTemp = tempNum(r.fridgeTemp);
+  if (o.closed) r = { ...r, cashOverShort: 0, ...Object.fromEntries([...SALES_GROUPS.flatMap(g => g.fields.map(f => f[0])), ...RX_FIELDS.map(f => f[0])].map(k => [k, 0])) };
   SALES_GROUPS.forEach(g => { let t = 0; g.fields.forEach(([k]) => { o[k] = toNum(r[k]); t += o[k]; }); o[g.total] = t; });
   o.insNet = 0; o.nonInsNet = 0;
   SALE_ITEMS.forEach(([s, rf, , c]) => { o[c === 'ins' ? 'insNet' : 'nonInsNet'] += o[s] - o[rf]; });
-  o.diff = o.inTotal - (o.saleTotal - o.refTotal);
+  o.diff = o.inTotal - o.saleTotal; // 照合：入金合計＝販売合計（返金は科目内で相殺するため照合に含めない）
   o.cashOverShort = toNum(r.cashOverShort);
   let rx = 0; RX_FIELDS.forEach(([k]) => { o[k] = toNum(r[k]); rx += o[k]; }); o.rxTotal = rx;
   return o;
 }
+// 保存済みデータも新しい照合式で計算し直す
+const salesDiff = r => toNum(r.inTotal) - toNum(r.saleTotal);
 // 科目別集計（売上・返金・差引）
 function salesBySubject(list) {
   const S = k => (list || []).reduce((a, r) => a + toNum(r[k]), 0);
@@ -505,7 +586,7 @@ function computePL(sales, expenses, manual, receipts) {
   P.op = P.gross - P.sga;
   P.loanRepay = M('loanRepay'); P.afterRepay = P.op - P.loanRepay;
   P.cashOverShort = S('cashOverShort');
-  P.days = (sales || []).length; P.rx = rx;
+  P.days = (sales || []).filter(r => !isClosed(r)).length; P.rx = rx;
   P.conc = rx.total ? (rx[RX_FIELDS[0][0]] / rx.total * 100) : 0;
   P.avgRx = P.days ? rx.total / P.days : 0;
   P.unitIns = rx.total ? P.insRevenue / rx.total : 0;
@@ -524,6 +605,20 @@ function normReceipt(x) {
   return o;
 }
 const receiptDeadline = m => { const [y, mm] = m.split('-').map(Number); const d = new Date(y, mm, 10); return fmtD(d); };
+
+/* ===== 管理簿（表紙）の登録項目 [キー, 項目名, 種類] ===== */
+const PHARM_FIELDS = [
+  ['name', '薬局名称', 'text'], ['corp', '開設者（法人名）', 'text'], ['rep', '代表者', 'text'],
+  ['address', '所在地', 'text'], ['tel', '電話番号', 'text'], ['fax', 'FAX番号', 'text'], ['hours', '開店時間', 'text'],
+  ['openDate', '開設日', 'date'],
+  ['permitNo', '薬局開設許可番号', 'text'], ['permitDate', '薬局開設許可年月日', 'date'], ['permitExpire', '許可の有効期限', 'date'],
+  ['insCode', '保険薬局コード', 'text'], ['insDate', '保険薬局指定年月日', 'date'], ['insExpire', '保険薬局指定の有効期限', 'date'],
+  ['narcNo', '麻薬小売業者免許番号', 'text'], ['narcDate', '麻薬小売業者免許年月日', 'date'], ['narcExpire', '麻薬免許の有効期限', 'date'],
+  ['deviceNo', '高度管理医療機器等販売業許可番号', 'text'], ['deviceDate', '同 許可年月日', 'date'],
+];
+const PHARM_ROLES = ['管理薬剤師', '薬剤師'];
+const PHARM_KINDS = ['常勤', '非常勤'];
+const jpDate = d => d ? String(d).replace(/^(\d{4})-(\d{2})-(\d{2})$/, (m, y, mo, da) => `${y}年${+mo}月${+da}日`) : '';
 
 /* ===== API 呼び出し（apiUrl が空ならデモモード＝この端末内に保存） ===== */
 async function callApi(apiUrl, body) {
@@ -544,7 +639,7 @@ function mdb() {
              { storeId: 'S002', storeName: 'デモ2号店', passcode: '5678', active: true }],
     sales: [], expenses: [], templates: [], hqPassword: 'demo',
   };
-  d.petty ||= []; d.monthly ||= []; d.receipts ||= [];
+  d.petty ||= []; d.monthly ||= []; d.receipts ||= []; d.pharmacy ||= {};
   return d;
 }
 function msave(d) {
@@ -624,6 +719,8 @@ async function mockApi(p) {
       else { r = { id: uid('R'), storeId: s.storeId, storeName: s.storeName, ...o, receipts: photos, createdAt: now, updatedAt: now }; d.receipts.push(r); }
       msave(d); return r;
     },
+    getPharmacyInfo: () => { const s = auth(); return d.pharmacy[s.storeId] || {}; },
+    savePharmacyInfo: () => { const s = auth(); d.pharmacy[s.storeId] = { ...(p.info || {}), updatedAt: now }; msave(d); return d.pharmacy[s.storeId]; },
     listReceiptReports: () => { const s = auth(); return d.receipts.filter(r => r.storeId === s.storeId && (!p.month || r.month === p.month)); },
     hqListReceiptReports: () => { hq(); return d.receipts.filter(r => (p.months || []).includes(r.month) && (!p.storeId || r.storeId === p.storeId)); },
     hqListMonthly: () => { hq(); return d.monthly.filter(r => (p.months || []).includes(r.month)); },
@@ -726,6 +823,7 @@ function showTab(name) {
   if (name === 'hist') loadHist();
   if (name === 'petty') loadPetty();
   if (name === 'rcp') loadRcp();
+  if (name === 'kb') loadKb();
   if (name === 'set' && $('#cfgStore').options.length <= 1) loadStores(true);
 }
 $$('.nav button').forEach(b => b.addEventListener('click', () => {
@@ -756,9 +854,12 @@ function buildSalesForm() {
     const i = $('#f_' + b.dataset.for); i.value = Math.max(0, toNum(i.value) + Number(b.dataset.step)); recalc(); saveDraft();
   }));
   $('#osSign').addEventListener('click', () => { osNeg = !osNeg; $('#osSign').textContent = osNeg ? '−' : '＋'; recalc(); saveDraft(); });
+  $('#sClosed').addEventListener('change', () => { closedToggle(); recalc(); saveDraft(); });
+  $('#sFridge').addEventListener('input', tempCheck);
+  $('#frRange').textContent = `${FRIDGE_RANGE[0]}〜${FRIDGE_RANGE[1]}℃`;
 }
 function readSales() {
-  const r = { date: $('#sDate').value, comment: $('#sComment').value, staff: $('#sStaff').value };
+  const r = { date: $('#sDate').value, comment: $('#sComment').value, staff: $('#sStaff').value, closed: $('#sClosed').checked ? '休業' : '', fridgeTemp: tempNum($('#sFridge').value) };
   $$('#tab-sales .sf').forEach(i => r[i.dataset.k] = toNum(i.value));
   const os = Math.abs(toNum($('#f_cashOverShort').value)); r.cashOverShort = osNeg ? -os : os;
   return r;
@@ -769,16 +870,28 @@ function fillSales(r) {
   $('#f_cashOverShort').value = os ? Math.abs(os).toLocaleString('ja-JP') : '';
   $('#sComment').value = r?.comment || '';
   $('#sStaff').value = r?.staff || cfg.staff || '';
+  $('#sClosed').checked = isClosed(r); $('#sFridge').value = r && r.fridgeTemp !== '' && r.fridgeTemp != null ? r.fridgeTemp : '';
+  closedToggle(); tempCheck();
   recalc();
+}
+function closedToggle() {
+  const c = $('#sClosed').checked;
+  $('#salesOpen').classList.toggle('hidden', c);
+  $('#barSale').parentElement.innerHTML = c ? '休業日<b id="barSale">売上なし</b>' : '販売合計<b id="barSale">¥0</b>';
+}
+function tempCheck() {
+  const t = tempNum($('#sFridge').value), w = $('#frWarn');
+  w.classList.toggle('hidden', !tempOut(t));
+  w.textContent = tempOut(t) ? `管理範囲（${FRIDGE_RANGE[0]}〜${FRIDGE_RANGE[1]}℃）の外です。温度計と冷蔵庫の状態を確認し、対応をコメントに記入してください` : '';
 }
 function recalc() {
   const o = calcSales({ ...readSales(), date: $('#sDate').value || '2000-01-01' });
   SALES_GROUPS.forEach(g => $('#t_' + g.total).textContent = yen(o[g.total]));
-  $('#ckIn').textContent = yen(o.inTotal); $('#ckNet').textContent = yen(o.saleTotal - o.refTotal);
+  $('#ckIn').textContent = yen(o.inTotal); $('#ckNet').textContent = yen(o.saleTotal);
   $('#ckIns').textContent = yen(o.insNet); $('#ckNon').textContent = yen(o.nonInsNet);
   const d = $('#ckDiff'); d.className = 'diffbox ' + (o.diff === 0 ? 'ok' : 'ng');
   d.innerHTML = `<span>差額${o.diff === 0 ? '（一致）' : '（要確認）'}</span><span>${yen(o.diff)}</span>`;
-  $('#rxTotal').textContent = o.rxTotal + '枚'; $('#barSale').textContent = yen(o.saleTotal);
+  $('#rxTotal').textContent = o.rxTotal + '枚'; if (!$('#sClosed').checked) $('#barSale').textContent = yen(o.saleTotal);
   return o;
 }
 const draftKey = () => `nippo_draft_${cfg.storeId}_${$('#sDate').value}`;
@@ -807,8 +920,11 @@ $('#sDate').addEventListener('change', e => e.target.value && loadSalesDate(e.ta
 $('#sSubmit').addEventListener('click', async () => {
   const r = readSales(), o = recalc();
   if (!r.staff.trim()) return toast('入力者を入力してください', 'err');
-  if (o.inTotal === 0 && o.saleTotal === 0 && o.rxTotal === 0 && !confirm('金額・客数がすべて0です。このまま報告しますか？')) return;
-  if (o.diff !== 0 && !confirm(`入金合計と（販売−返金）に ${yen(o.diff)} の差額があります。\nこのまま報告しますか？`)) return;
+  if (r.fridgeTemp === '' && !r.closed && !confirm('冷所温度が未入力です。このまま報告しますか？')) return;
+  if (tempOut(r.fridgeTemp) && !confirm(`冷所温度 ${r.fridgeTemp}℃ は管理範囲（${FRIDGE_RANGE[0]}〜${FRIDGE_RANGE[1]}℃）の外です。コメントに対応を記入しましたか？\nこのまま報告しますか？`)) return;
+  if (r.closed && !confirm(`${r.date} を休業日として報告します。よろしいですか？`)) return;
+  if (!r.closed && o.inTotal === 0 && o.saleTotal === 0 && o.rxTotal === 0 && !confirm('金額・客数がすべて0です。休業日なら「この日は休業日」にチェックしてください。\nこのまま報告しますか？')) return;
+  if (!r.closed && o.diff !== 0 && !confirm(`入金合計と販売合計に ${yen(o.diff)} の差額があります。\nこのまま報告しますか？`)) return;
   if (r.date > todayStr() && !confirm('未来の日付です。このまま報告しますか？')) return;
   loading(true, '送信中…');
   try {
@@ -956,7 +1072,12 @@ async function submitExp() {
     await api('saveExpense', { expense: x });
     if ($('#exSaveTpl').checked) await api('saveTemplate', { template: { ...x, name: $('#exTplName').value.trim(), photos: undefined } });
     cfg.staff = x.staff; saveCfg();
-    toast(exEditId ? '再申請しました' : '申請しました', 'ok'); resetExp(); refreshRecent();
+    const wasEdit = !!exEditId; resetExp(); refreshRecent();
+    const sh = openModal(`<div style="text-align:center;padding:10px 4px">
+      <div style="font-size:40px">✅</div><h2 style="margin:6px 0 14px">${wasEdit ? '再申請しました' : '申請しました'}</h2>
+      <div class="notice" style="font-size:17px;font-weight:700;line-height:1.6;padding:16px">領収証は本日の売上封筒に<br>入れてください</div>
+      <button class="btn pri block" id="exOk" style="margin-top:6px">確認しました</button></div>`);
+    sh.querySelector('#exOk').addEventListener('click', closeModal);
   } catch (e) { toast(e.message, 'err'); } finally { loading(false); }
 }
 async function refreshRecent() {
@@ -1100,6 +1221,123 @@ $('#rcSubmit').addEventListener('click', async () => {
   catch (e) { toast(e.message, 'err'); } finally { loading(false); }
 });
 
+/* ===== 管理簿 ===== */
+let kbInfo = {}, kbRows = [], kbMonthLoaded = '';
+async function loadKb() {
+  if (!ready()) return;
+  const month = $('#kbMonth').value || thisMonth(), body = $('#kbBody');
+  body.innerHTML = '<p class="muted small" style="text-align:center">読込中…</p>';
+  try {
+    const [list, info] = await Promise.all([api('listSales', { month }), api('getPharmacyInfo')]);
+    kbInfo = info || {}; kbMonthLoaded = month; renderKbInfo();
+    const map = Object.fromEntries(list.map(r => [r.date, r]));
+    const [y, m] = month.split('-').map(Number), days = new Date(y, m, 0).getDate(), today = todayStr();
+    kbRows = [];
+    for (let d = 1; d <= days; d++) {
+      const ds = `${month}-${pad(d)}`, r = map[ds], wd = new Date(y, m - 1, d).getDay();
+      const st = r ? (isClosed(r) ? '休業' : '営業') : (ds <= today ? '未記録' : '');
+      kbRows.push({ date: ds, d, wd, st, temp: r && r.fridgeTemp !== '' && r.fridgeTemp != null ? Number(r.fridgeTemp) : '', r });
+    }
+    const open = kbRows.filter(x => x.st === '営業'), temps = kbRows.filter(x => x.temp !== '').map(x => x.temp);
+    const rxSum = k => open.reduce((a, x) => a + toNum(x.r[k]), 0);
+    const outN = kbRows.filter(x => tempOut(x.temp)).length, missN = kbRows.filter(x => x.st === '未記録').length;
+    body.innerHTML = `<div class="card">
+      <div class="sumgrid" style="margin:0 0 10px">
+        <div><small>営業日数／休業日数</small><b>${open.length}日／${kbRows.filter(x => x.st === '休業').length}日</b></div>
+        <div><small>客数合計</small><b>${rxSum('rxTotal').toLocaleString()}枚</b></div>
+        <div><small>冷所温度 最低〜最高</small><b>${temps.length ? Math.min(...temps) + '〜' + Math.max(...temps) + '℃' : '−'}</b></div>
+        <div><small>範囲外／未記録</small><b style="color:${outN || missN ? 'var(--red)' : 'inherit'}">${outN}日／${missN}日</b></div>
+      </div>
+      <div style="overflow-x:auto"><table class="kb-tbl"><thead><tr><th>日</th><th>曜</th><th>営業</th><th>冷所温度</th>${RX_FIELDS.map(f => `<th>${esc(f[1])}</th>`).join('')}<th>客数計</th><th>記録者</th></tr></thead><tbody>
+      ${kbRows.map(x => `<tr class="${x.st === '休業' ? 'closed' : x.st === '未記録' ? 'miss' : ''} ${x.wd === 0 ? 'sun' : x.wd === 6 ? 'sat' : ''}" data-date="${x.date}" style="cursor:pointer">
+        <td>${x.d}</td><td>${WEEK[x.wd]}</td><td>${x.st}</td><td class="${tempOut(x.temp) ? 'out' : ''}">${x.temp !== '' ? x.temp.toFixed(1) + '℃' : (x.st === '営業' ? '<span style="color:var(--amber)">未入力</span>' : '')}</td>
+        ${RX_FIELDS.map(([k]) => `<td>${x.st === '営業' ? toNum(x.r[k]) : ''}</td>`).join('')}<td>${x.st === '営業' ? toNum(x.r.rxTotal) : ''}</td><td>${x.r ? esc(x.r.staff) : ''}</td></tr>`).join('')}
+      </tbody></table></div>
+      <p class="hint">行をタップすると、その日の日報を開いて修正できます。営業／休業と冷所温度・客数は売上日報の入力から自動で反映されます。</p></div>`;
+    $$('#kbBody tr[data-date]').forEach(tr => tr.addEventListener('click', () => { showTab('sales'); loadSalesDate(tr.dataset.date); }));
+  } catch (e) { body.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; }
+}
+$('#kbMonth').addEventListener('change', loadKb);
+function renderKbInfo() {
+  const i = kbInfo || {}, ph = (i.pharmacists || []);
+  const filled = PHARM_FIELDS.filter(([k]) => i[k]);
+  $('#kbInfo').innerHTML = (filled.length || ph.length) ? `<dl class="dl2">${filled.map(([k, l, t]) => `<dt>${esc(l)}</dt><dd>${esc(t === 'date' ? jpDate(i[k]) : i[k])}</dd>`).join('')}
+      ${(i.extra || []).filter(x => x.label).map(x => `<dt>${esc(x.label)}</dt><dd>${esc(x.value)}</dd>`).join('')}</dl>
+    <h3 style="margin:14px 0 6px">薬剤師</h3>${ph.length ? ph.map(p => `<div class="list-item small"><div class="between"><b>${esc(p.name)}</b><span class="chip ${p.role === '管理薬剤師' ? 'ok' : ''}">${esc(p.role)}${p.kind ? '・' + esc(p.kind) : ''}</span></div>
+      <div class="muted">勤務開始 ${esc(jpDate(p.from) || '−')}${p.to ? '〜' + esc(jpDate(p.to)) : ''}／名簿登録番号 ${esc(p.licenseNo || '−')}（${esc(jpDate(p.licenseDate) || '登録日未入力')}）</div></div>`).join('') : '<p class="small muted">未登録</p>'}
+    ${i.updatedAt ? `<p class="hint">最終更新：${esc(i.updatedAt)}</p>` : ''}`
+    : '<p class="small muted">まだ登録されていません。「編集」から薬局名・許可番号・薬剤師などを登録すると、管理簿の表紙として印刷できます。</p>';
+}
+$('#kbEdit').addEventListener('click', () => {
+  const i = JSON.parse(JSON.stringify(kbInfo || {}));
+  i.pharmacists = i.pharmacists || []; i.extra = i.extra || [];
+  const sh = openModal(`<h2>薬局情報（管理簿の表紙）</h2>
+    ${PHARM_FIELDS.map(([k, l, t]) => `<div class="field"><label>${esc(l)}</label><input type="${t}" data-pf="${k}" value="${esc(i[k] || '')}"></div>`).join('')}
+    <h3 style="margin:16px 0 4px">その他の項目</h3><div id="exRows"></div><button type="button" class="btn sm" id="addEx">＋ 項目を追加</button>
+    <h3 style="margin:16px 0 4px">薬剤師（管理薬剤師・所属薬剤師）</h3><div id="phRows"></div><button type="button" class="btn sm" id="addPh">＋ 薬剤師を追加</button>
+    <p class="hint">退職した薬剤師は削除せず「勤務終了日」を入れると、管理簿に履歴として残ります。</p>
+    <button class="btn pri block" id="pfSave" style="margin-top:14px">保存する</button>`);
+  const opt = (arr, v) => arr.map(a => `<option ${a === v ? 'selected' : ''}>${a}</option>`).join('');
+  const phHtml = (p, n) => `<div class="ph-row" data-ph="${n}"><div class="between"><b class="small">薬剤師 ${n + 1}</b><button type="button" class="btn sm danger" data-delph="${n}">削除</button></div>
+    <div class="g2"><div><label>区分</label><select data-k="role">${opt(PHARM_ROLES, p.role || '薬剤師')}</select></div><div><label>勤務形態</label><select data-k="kind"><option></option>${opt(PHARM_KINDS, p.kind)}</select></div></div>
+    <label>氏名</label><input type="text" data-k="name" value="${esc(p.name || '')}">
+    <div class="g2"><div><label>勤務開始日（登録日）</label><input type="date" data-k="from" value="${esc(p.from || '')}"></div><div><label>勤務終了日</label><input type="date" data-k="to" value="${esc(p.to || '')}"></div></div>
+    <div class="g2"><div><label>薬剤師名簿登録番号</label><input type="text" data-k="licenseNo" value="${esc(p.licenseNo || '')}"></div><div><label>名簿登録年月日</label><input type="date" data-k="licenseDate" value="${esc(p.licenseDate || '')}"></div></div></div>`;
+  const exHtml = (x, n) => `<div class="flex" style="margin:6px 0" data-ex="${n}"><input type="text" data-k="label" placeholder="項目名" value="${esc(x.label || '')}" style="flex:1"><input type="text" data-k="value" placeholder="内容" value="${esc(x.value || '')}" style="flex:1.4"><button type="button" class="btn sm danger" data-delex="${n}">×</button></div>`;
+  const collect = () => {
+    sh.querySelectorAll('[data-pf]').forEach(e => i[e.dataset.pf] = e.value.trim());
+    i.pharmacists = [...sh.querySelectorAll('[data-ph]')].map(r => Object.fromEntries([...r.querySelectorAll('[data-k]')].map(e => [e.dataset.k, e.value.trim()])));
+    i.extra = [...sh.querySelectorAll('[data-ex]')].map(r => Object.fromEntries([...r.querySelectorAll('[data-k]')].map(e => [e.dataset.k, e.value.trim()])));
+  };
+  const draw = () => {
+    sh.querySelector('#phRows').innerHTML = i.pharmacists.map(phHtml).join('');
+    sh.querySelector('#exRows').innerHTML = i.extra.map(exHtml).join('');
+    sh.querySelectorAll('[data-delph]').forEach(b => b.addEventListener('click', () => { collect(); i.pharmacists.splice(+b.dataset.delph, 1); draw(); }));
+    sh.querySelectorAll('[data-delex]').forEach(b => b.addEventListener('click', () => { collect(); i.extra.splice(+b.dataset.delex, 1); draw(); }));
+  };
+  draw();
+  sh.querySelector('#addPh').addEventListener('click', () => { collect(); i.pharmacists.push({ role: i.pharmacists.length ? '薬剤師' : '管理薬剤師' }); draw(); });
+  sh.querySelector('#addEx').addEventListener('click', () => { collect(); i.extra.push({}); draw(); });
+  sh.querySelector('#pfSave').addEventListener('click', async () => {
+    collect();
+    i.pharmacists = i.pharmacists.filter(p => p.name); i.extra = i.extra.filter(x => x.label || x.value);
+    if (i.pharmacists.filter(p => p.role === '管理薬剤師' && !p.to).length > 1 && !confirm('勤務中の管理薬剤師が2人以上登録されています。このまま保存しますか？')) return;
+    delete i.updatedAt;
+    loading(true, '保存中…');
+    try { kbInfo = await api('savePharmacyInfo', { info: i }); closeModal(); renderKbInfo(); toast('保存しました', 'ok'); }
+    catch (e) { toast(e.message, 'err'); } finally { loading(false); }
+  });
+});
+function printNow(html) {
+  $('#printArea').innerHTML = html;
+  setTimeout(() => { window.print(); }, 50);
+}
+function coverHtml() {
+  const i = kbInfo || {}, ph = (i.pharmacists || []).slice().sort((a, b) => (a.role === '管理薬剤師' ? 0 : 1) - (b.role === '管理薬剤師' ? 0 : 1) || String(a.from).localeCompare(String(b.from)));
+  return `<h1>薬 局 管 理 簿</h1>
+    <table class="info"><tbody>${PHARM_FIELDS.map(([k, l, t]) => `<tr><th>${esc(l)}</th><td>${esc(t === 'date' ? jpDate(i[k]) : (i[k] || ''))}</td></tr>`).join('')}
+    ${(i.extra || []).filter(x => x.label).map(x => `<tr><th>${esc(x.label)}</th><td>${esc(x.value)}</td></tr>`).join('')}</tbody></table>
+    <h2>薬剤師</h2>
+    <table><thead><tr><th>区分</th><th>氏名</th><th>勤務形態</th><th>勤務開始日</th><th>勤務終了日</th><th>薬剤師名簿登録番号</th><th>名簿登録年月日</th></tr></thead><tbody>
+    ${(ph.length ? ph : [{}, {}, {}]).map(p => `<tr><td>${esc(p.role || '')}</td><td>${esc(p.name || '')}</td><td>${esc(p.kind || '')}</td><td>${esc(jpDate(p.from))}</td><td>${esc(jpDate(p.to))}</td><td>${esc(p.licenseNo || '')}</td><td>${esc(jpDate(p.licenseDate))}</td></tr>`).join('')}
+    </tbody></table>
+    <p style="text-align:right;font-size:9pt">作成日 ${jpDate(todayStr())}</p>`;
+}
+function listHtml() {
+  const i = kbInfo || {}, month = kbMonthLoaded, open = kbRows.filter(x => x.st === '営業');
+  const sum = k => open.reduce((a, x) => a + toNum(x.r[k]), 0);
+  return `<h2 style="text-align:center;font-size:15pt">薬局管理簿（${month.replace('-', '年')}月）</h2>
+    <div class="meta"><span>${esc(i.name || cfg.storeName || '')}</span><span>冷所温度 管理範囲 ${FRIDGE_RANGE[0]}〜${FRIDGE_RANGE[1]}℃</span></div>
+    <table class="lst"><thead><tr><th>日</th><th>曜</th><th>営業</th><th>冷所温度(℃)</th>${RX_FIELDS.map(f => `<th>${esc(f[1])}</th>`).join('')}<th>客数計</th><th>記録者</th><th>確認</th></tr></thead><tbody>
+    ${kbRows.map(x => `<tr class="${x.st === '休業' ? 'closed' : ''}"><td>${x.d}</td><td>${WEEK[x.wd]}</td><td>${x.st === '未記録' ? '' : x.st}</td><td>${x.temp !== '' ? x.temp.toFixed(1) + (tempOut(x.temp) ? ' ※' : '') : ''}</td>
+      ${RX_FIELDS.map(([k]) => `<td>${x.st === '営業' ? toNum(x.r[k]) : ''}</td>`).join('')}<td>${x.st === '営業' ? toNum(x.r.rxTotal) : ''}</td><td>${x.r ? esc(x.r.staff) : ''}</td><td></td></tr>`).join('')}
+    <tr><th colspan="2">合計</th><th>${open.length}日</th><th></th>${RX_FIELDS.map(([k]) => `<th>${sum(k)}</th>`).join('')}<th>${sum('rxTotal')}</th><th></th><th></th></tr></tbody></table>
+    <p style="font-size:8.5pt">※ 管理範囲外の温度</p>
+    <div class="stamp"><div>管理薬剤師</div></div>`;
+}
+$('#kbPrintList').addEventListener('click', () => { if (!kbRows.length) return toast('読込中です。少し待ってください'); printNow(listHtml()); });
+$('#kbPrintCover').addEventListener('click', () => printNow(coverHtml()));
+
 /* ===== 履歴 ===== */
 seg($('#hKind'), ['売上', '経費'], '売上');
 $('#hKind').addEventListener('change', loadHist);
@@ -1110,19 +1348,20 @@ async function loadHist() {
   body.innerHTML = '<p class="muted small" style="text-align:center">読込中…</p>';
   try {
     if (kind === '売上') {
-      const list = await api('listSales', { month }), map = Object.fromEntries(list.map(r => [r.date, r]));
+      const list = (await api('listSales', { month })).map(r => ({ ...r, diff: salesDiff(r) })), map = Object.fromEntries(list.map(r => [r.date, r]));
       const [y, m] = month.split('-').map(Number), first = new Date(y, m - 1, 1).getDay(), days = new Date(y, m, 0).getDate();
       let cells = WEEK.map(w => `<div class="h">${w}</div>`).join('') + '<div class="blank"></div>'.repeat(first);
       for (let d = 1; d <= days; d++) {
         const ds = `${month}-${pad(d)}`, r = map[ds], wd = (first + d - 1) % 7;
-        cells += `<div class="d ${r ? 'done' : ''} ${r && r.diff ? 'ng' : ''} ${ds === todayStr() ? 'today' : ''} ${wd === 0 ? 'sun' : wd === 6 ? 'sat' : ''}" data-date="${ds}">
-          <span class="dn">${d}${r ? ' ✓' : ''}</span><span class="amt">${r ? (r.saleTotal / 10000).toFixed(1) + '万' : ''}</span></div>`;
+        const cl = isClosed(r);
+        cells += `<div class="d ${r ? 'done' : ''} ${r && r.diff && !cl ? 'ng' : ''} ${ds === todayStr() ? 'today' : ''} ${wd === 0 ? 'sun' : wd === 6 ? 'sat' : ''}" data-date="${ds}">
+          <span class="dn">${d}${r ? ' ✓' : ''}</span><span class="amt">${cl ? '休業' : r ? (r.saleTotal / 10000).toFixed(1) + '万' : ''}</span></div>`;
       }
       const sum = k => list.reduce((a, r) => a + toNum(r[k]), 0);
       body.innerHTML = `<div class="card"><div class="cal">${cells}</div><p class="hint">日付をタップすると、その日の日報を開きます（✓＝提出済み、赤字＝差額あり）</p></div>
         <div class="card"><h3>${month.replace('-', '年')}月 集計</h3><div class="sumgrid">
         <div><small>販売合計</small><b>${yen(sum('saleTotal'))}</b></div><div><small>入金合計</small><b>${yen(sum('inTotal'))}</b></div>
-        <div><small>客数合計</small><b>${sum('rxTotal').toLocaleString()}枚</b></div><div><small>提出日数</small><b>${list.length}日</b></div></div></div>`;
+        <div><small>客数合計</small><b>${sum('rxTotal').toLocaleString()}枚</b></div><div><small>営業日数</small><b>${list.filter(r => !isClosed(r)).length}日</b></div></div></div>`;
       $$('#histBody .d[data-date]').forEach(c => c.addEventListener('click', () => { showTab('sales'); loadSalesDate(c.dataset.date); }));
     } else {
       const list = await api('listExpenses', { month }); recentExp = list;
@@ -1173,7 +1412,7 @@ function applyCfg() {
 
 /* ===== 起動 ===== */
 (function init() {
-  buildSalesForm(); buildExpForm(); $('#hMonth').value = thisMonth(); $('#pcMonth').value = thisMonth(); $('#rcMonth').value = prevMonthStr(); $('#sDate').value = todayStr();
+  buildSalesForm(); buildExpForm(); $('#hMonth').value = thisMonth(); $('#pcMonth').value = thisMonth(); $('#rcMonth').value = prevMonthStr(); $('#kbMonth').value = thisMonth(); $('#sDate').value = todayStr();
   // 本部が発行した設定リンク（?api=…&store=…）から開いた場合は自動入力
   const q = new URLSearchParams(location.search);
   if (q.get('api') !== null || q.get('store')) {
