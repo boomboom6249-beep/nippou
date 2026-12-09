@@ -198,18 +198,32 @@ const SALES_HINTS = {
 };
 SALE_ITEMS.forEach(([s, rf, l]) => { SALES_HINTS[rf] = `「${l}」を返金した金額。${SALES_HINTS[s] ? '対象：' + SALES_HINTS[s] : ''}`; });
 const RX_FIELDS = [['rxEndo', '主クリニック'], ['rxHome', '在宅'], ['rxOther', '面処方']];
+// 冷所温度の管理範囲（℃）。範囲外は入力時と管理簿で注意表示
+const FRIDGE_RANGE = [2, 8];
+// 温度：空欄は ''、それ以外は小数1桁の数値
+const tempNum = v => {
+  const s = String(v ?? '').replace(/[０-９．]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[−ー－‐]/g, '-').replace(/[^\d.\-]/g, '');
+  if (s === '' || s === '-' || s === '.') return '';
+  const n = Number(s); return isFinite(n) ? Math.round(n * 10) / 10 : '';
+};
+const tempOut = t => t !== '' && t != null && (Number(t) < FRIDGE_RANGE[0] || Number(t) > FRIDGE_RANGE[1]);
+const isClosed = r => !!r && (r.closed === true || r.closed === '休業' || String(r.closed).toUpperCase() === 'TRUE');
 
 function calcSales(r) {
   const o = { date: String(r.date || ''), comment: String(r.comment || ''), staff: String(r.staff || '') };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(o.date)) throw new Error('日付が正しくありません');
+  o.closed = isClosed(r) ? '休業' : ''; o.fridgeTemp = tempNum(r.fridgeTemp);
+  if (o.closed) r = { ...r, cashOverShort: 0, ...Object.fromEntries([...SALES_GROUPS.flatMap(g => g.fields.map(f => f[0])), ...RX_FIELDS.map(f => f[0])].map(k => [k, 0])) };
   SALES_GROUPS.forEach(g => { let t = 0; g.fields.forEach(([k]) => { o[k] = toNum(r[k]); t += o[k]; }); o[g.total] = t; });
   o.insNet = 0; o.nonInsNet = 0;
   SALE_ITEMS.forEach(([s, rf, , c]) => { o[c === 'ins' ? 'insNet' : 'nonInsNet'] += o[s] - o[rf]; });
-  o.diff = o.inTotal - (o.saleTotal - o.refTotal);
+  o.diff = o.inTotal - o.saleTotal; // 照合：入金合計＝販売合計（返金は科目内で相殺するため照合に含めない）
   o.cashOverShort = toNum(r.cashOverShort);
   let rx = 0; RX_FIELDS.forEach(([k]) => { o[k] = toNum(r[k]); rx += o[k]; }); o.rxTotal = rx;
   return o;
 }
+// 保存済みデータも新しい照合式で計算し直す
+const salesDiff = r => toNum(r.inTotal) - toNum(r.saleTotal);
 // 科目別集計（売上・返金・差引）
 function salesBySubject(list) {
   const S = k => (list || []).reduce((a, r) => a + toNum(r[k]), 0);
@@ -367,7 +381,7 @@ function computePL(sales, expenses, manual, receipts) {
   P.op = P.gross - P.sga;
   P.loanRepay = M('loanRepay'); P.afterRepay = P.op - P.loanRepay;
   P.cashOverShort = S('cashOverShort');
-  P.days = (sales || []).length; P.rx = rx;
+  P.days = (sales || []).filter(r => !isClosed(r)).length; P.rx = rx;
   P.conc = rx.total ? (rx[RX_FIELDS[0][0]] / rx.total * 100) : 0;
   P.avgRx = P.days ? rx.total / P.days : 0;
   P.unitIns = rx.total ? P.insRevenue / rx.total : 0;
@@ -386,6 +400,20 @@ function normReceipt(x) {
   return o;
 }
 const receiptDeadline = m => { const [y, mm] = m.split('-').map(Number); const d = new Date(y, mm, 10); return fmtD(d); };
+
+/* ===== 管理簿（表紙）の登録項目 [キー, 項目名, 種類] ===== */
+const PHARM_FIELDS = [
+  ['name', '薬局名称', 'text'], ['corp', '開設者（法人名）', 'text'], ['rep', '代表者', 'text'],
+  ['address', '所在地', 'text'], ['tel', '電話番号', 'text'], ['fax', 'FAX番号', 'text'], ['hours', '開店時間', 'text'],
+  ['openDate', '開設日', 'date'],
+  ['permitNo', '薬局開設許可番号', 'text'], ['permitDate', '薬局開設許可年月日', 'date'], ['permitExpire', '許可の有効期限', 'date'],
+  ['insCode', '保険薬局コード', 'text'], ['insDate', '保険薬局指定年月日', 'date'], ['insExpire', '保険薬局指定の有効期限', 'date'],
+  ['narcNo', '麻薬小売業者免許番号', 'text'], ['narcDate', '麻薬小売業者免許年月日', 'date'], ['narcExpire', '麻薬免許の有効期限', 'date'],
+  ['deviceNo', '高度管理医療機器等販売業許可番号', 'text'], ['deviceDate', '同 許可年月日', 'date'],
+];
+const PHARM_ROLES = ['管理薬剤師', '薬剤師'];
+const PHARM_KINDS = ['常勤', '非常勤'];
+const jpDate = d => d ? String(d).replace(/^(\d{4})-(\d{2})-(\d{2})$/, (m, y, mo, da) => `${y}年${+mo}月${+da}日`) : '';
 
 /* ===== API 呼び出し（apiUrl が空ならデモモード＝この端末内に保存） ===== */
 async function callApi(apiUrl, body) {
@@ -406,7 +434,7 @@ function mdb() {
              { storeId: 'S002', storeName: 'デモ2号店', passcode: '5678', active: true }],
     sales: [], expenses: [], templates: [], hqPassword: 'demo',
   };
-  d.petty ||= []; d.monthly ||= []; d.receipts ||= [];
+  d.petty ||= []; d.monthly ||= []; d.receipts ||= []; d.pharmacy ||= {};
   return d;
 }
 function msave(d) {
@@ -486,6 +514,8 @@ async function mockApi(p) {
       else { r = { id: uid('R'), storeId: s.storeId, storeName: s.storeName, ...o, receipts: photos, createdAt: now, updatedAt: now }; d.receipts.push(r); }
       msave(d); return r;
     },
+    getPharmacyInfo: () => { const s = auth(); return d.pharmacy[s.storeId] || {}; },
+    savePharmacyInfo: () => { const s = auth(); d.pharmacy[s.storeId] = { ...(p.info || {}), updatedAt: now }; msave(d); return d.pharmacy[s.storeId]; },
     listReceiptReports: () => { const s = auth(); return d.receipts.filter(r => r.storeId === s.storeId && (!p.month || r.month === p.month)); },
     hqListReceiptReports: () => { hq(); return d.receipts.filter(r => (p.months || []).includes(r.month) && (!p.storeId || r.storeId === p.storeId)); },
     hqListMonthly: () => { hq(); return d.monthly.filter(r => (p.months || []).includes(r.month)); },
@@ -615,7 +645,7 @@ function showTab(t) {
 async function loadSales() {
   const month = $('#fMonth').value, sid = $('#fStore').value, el = $('#tab-sales');
   el.innerHTML = '<p class="muted">読込中…</p>';
-  try { salesData = await api('hqListSales', { month, storeId: sid }); }
+  try { salesData = (await api('hqListSales', { month, storeId: sid })).map(r => ({ ...r, diff: salesDiff(r) })); }
   catch (e) { el.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; return; }
   const [y, m] = month.split('-').map(Number), days = new Date(y, m, 0).getDate(), today = todayStr();
   const targets = sid ? stores.filter(s => s.storeId === sid) : stores.filter(s => s.active !== false && String(s.active) !== 'FALSE');
@@ -630,11 +660,12 @@ async function loadSales() {
   }
   const sum = k => salesData.reduce((a, r) => a + toNum(r[k]), 0);
   const B = salesBySubject(salesData);
-  const ngCount = salesData.filter(r => toNum(r.diff) !== 0).length;
+  const ngCount = salesData.filter(r => !isClosed(r) && toNum(r.diff) !== 0).length;
   const missCount = Object.values(missing).reduce((a, v) => a + v.length, 0);
   const netOf = (r, c) => SALE_ITEMS.filter(x => x[3] === c).reduce((a, [s, rf]) => a + toNum(r[s]) - toNum(r[rf]), 0);
   const subRow = (lbl, o, cls = '') => `<tr class="${cls}"><td>${lbl}</td><td class="n">${yen(o.sale)}</td><td class="n ${o.ref ? 'ng' : ''}">${o.ref ? yen(-o.ref) : '−'}</td><td class="n bold">${yen(o.net)}</td></tr>`;
-  const ncol = 11 + RX_FIELDS.length;
+  const ncol = 12 + RX_FIELDS.length;
+  const tcell = r => r.fridgeTemp !== '' && r.fridgeTemp != null ? `<td class="n ${tempOut(r.fridgeTemp) ? 'ng' : ''}">${Number(r.fridgeTemp).toFixed(1)}℃</td>` : '<td class="n muted">−</td>';
   el.innerHTML = `
   <div class="kpis">
     <div class="kpi"><small>保険売上（計）※返金控除後</small><b>${yen(B.ins.net)}</b></div>
@@ -656,14 +687,15 @@ async function loadSales() {
   </div>
   <label class="flex small" style="margin-bottom:8px"><input type="checkbox" id="hideMiss" checked> 未提出の行を隠す</label>
   <div class="tbl-wrap"><table>
-    <thead><tr><th>日付</th>${sid ? '' : '<th>店舗</th>'}<th class="n">入金合計</th><th class="n">販売合計</th><th class="n">返金合計</th><th class="n">保険売上（計）</th><th class="n">保険外売上（計）</th><th class="n">差額</th><th class="n">現金過不足</th>${RX_FIELDS.map(f => `<th class="n">${esc(f[1])}</th>`).join('')}<th class="n">客数計</th><th>入力者</th><th>コメント</th></tr></thead>
+    <thead><tr><th>日付</th>${sid ? '' : '<th>店舗</th>'}<th class="n">冷所温度</th><th class="n">入金合計</th><th class="n">販売合計</th><th class="n">返金合計</th><th class="n">保険売上（計）</th><th class="n">保険外売上（計）</th><th class="n">差額</th><th class="n">現金過不足</th>${RX_FIELDS.map(f => `<th class="n">${esc(f[1])}</th>`).join('')}<th class="n">客数計</th><th>入力者</th><th>コメント</th></tr></thead>
     <tbody>${rows.map(r => r._miss
       ? `<tr class="miss click hidden" data-new="${r.storeId}|${r.date}"><td>${r.date.slice(5)}（${dow(r.date)}）</td>${sid ? '' : `<td>${esc(storeName(r.storeId))}</td>`}<td colspan="${ncol}">未提出　<span class="chip">クリックで本部入力</span></td></tr>`
-      : `<tr class="click" data-i="${salesData.indexOf(r)}"><td>${r.date.slice(5)}（${dow(r.date)}）</td>${sid ? '' : `<td>${esc(r.storeName || storeName(r.storeId))}</td>`}
+      : isClosed(r) ? `<tr class="click" style="color:var(--sub)" data-i="${salesData.indexOf(r)}"><td>${r.date.slice(5)}（${dow(r.date)}）</td>${sid ? '' : `<td>${esc(r.storeName || storeName(r.storeId))}</td>`}${tcell(r)}<td colspan="${ncol - 1}"><span class="chip">休業</span>　${esc(r.staff)}　${esc(r.comment)}</td></tr>`
+      : `<tr class="click" data-i="${salesData.indexOf(r)}"><td>${r.date.slice(5)}（${dow(r.date)}）</td>${sid ? '' : `<td>${esc(r.storeName || storeName(r.storeId))}</td>`}${tcell(r)}
         <td class="n">${yen(r.inTotal)}</td><td class="n">${yen(r.saleTotal)}</td><td class="n">${toNum(r.refTotal) ? yen(r.refTotal) : '−'}</td><td class="n">${yen(netOf(r, 'ins'))}</td><td class="n">${yen(netOf(r, 'non'))}</td>
         <td class="n ${toNum(r.diff) ? 'ng' : ''}">${yen(r.diff)}</td><td class="n ${toNum(r.cashOverShort) ? 'ng' : ''}">${toNum(r.cashOverShort) ? yen(r.cashOverShort) : '−'}</td>
         ${RX_FIELDS.map(([k]) => `<td class="n">${toNum(r[k])}</td>`).join('')}<td class="n">${toNum(r.rxTotal)}</td><td>${esc(r.staff)}${r.editedBy ? ' <span class="chip warn" style="font-size:10px;padding:1px 5px">本部修正</span>' : ''}</td><td class="cmt" title="${esc(r.comment)}">${esc(r.comment)}</td></tr>`).join('')}</tbody>
-    <tfoot><tr><td>合計</td>${sid ? '' : '<td></td>'}<td class="n">${yen(sum('inTotal'))}</td><td class="n">${yen(sum('saleTotal'))}</td><td class="n">${yen(sum('refTotal'))}</td><td class="n">${yen(B.ins.net)}</td><td class="n">${yen(B.non.net)}</td><td class="n">${yen(sum('diff'))}</td><td class="n">${yen(sum('cashOverShort'))}</td>${RX_FIELDS.map(([k]) => `<td class="n">${sum(k)}</td>`).join('')}<td class="n">${sum('rxTotal')}</td><td></td><td></td></tr></tfoot>
+    <tfoot><tr><td>合計</td>${sid ? '' : '<td></td>'}<td></td><td class="n">${yen(sum('inTotal'))}</td><td class="n">${yen(sum('saleTotal'))}</td><td class="n">${yen(sum('refTotal'))}</td><td class="n">${yen(B.ins.net)}</td><td class="n">${yen(B.non.net)}</td><td class="n">${yen(sum('diff'))}</td><td class="n">${yen(sum('cashOverShort'))}</td>${RX_FIELDS.map(([k]) => `<td class="n">${sum(k)}</td>`).join('')}<td class="n">${sum('rxTotal')}</td><td></td><td></td></tr></tfoot>
   </table></div>`;
   el.querySelectorAll('tr[data-i]').forEach(tr => tr.addEventListener('click', () => salesDetail(salesData[+tr.dataset.i])));
   el.querySelectorAll('tr[data-new]').forEach(tr => tr.addEventListener('click', () => { const [s, d] = tr.dataset.new.split('|'); salesEdit({ storeId: s, date: d }, true); }));
@@ -673,6 +705,7 @@ function salesDetail(r) {
   const dl = (l, v) => `<dt>${esc(l)}</dt><dd>${v}</dd>`;
   const B = salesBySubject([r]);
   const sh = openModal(`<div class="between"><h2 style="margin:0">${esc(r.storeName || storeName(r.storeId))}　${r.date}（${dow(r.date)}）</h2><button class="btn sm pri" id="sdEdit">✏️ 修正する</button></div>
+    <dl class="dl" style="margin-top:12px"><dt>営業</dt><dd>${isClosed(r) ? '<span class="chip">休業</span>' : '営業'}</dd><dt>冷所温度</dt><dd>${r.fridgeTemp !== '' && r.fridgeTemp != null ? `<span class="${tempOut(r.fridgeTemp) ? 'chip err' : ''}">${Number(r.fridgeTemp).toFixed(1)}℃</span>` : '未入力'}</dd></dl>
     <h3 style="margin:14px 0 6px">入金<span class="tot">${yen(r.inTotal)}</span></h3><dl class="dl">${SALES_GROUPS[0].fields.map(([k, l]) => dl(l, yen(r[k]))).join('')}</dl>
     <h3 style="margin:14px 0 6px">科目別（売上／返金／合計）</h3>
     <table class="pl" style="width:100%"><tbody>${B.rows.map(x => `<tr><td>${esc(x.label)}</td><td class="n">${yen(x.sale)}</td><td class="n">${x.ref ? yen(-x.ref) : '−'}</td><td class="n bold">${yen(x.net)}</td></tr>`).join('')}
@@ -686,6 +719,8 @@ function salesDetail(r) {
 function salesEdit(r, isNew) {
   const inp = (k, l, money = true) => `<div class="row" title="${esc(SALES_HINTS[k] || '')}"><label>${esc(l)}${SALES_HINTS[k] ? ' <span class="muted small" title="${esc(SALES_HINTS[k])}">ⓘ</span>' : ''}</label><input type="text" class="${money ? 'money' : ''} se" data-k="${k}" value="${toNum(r[k]) ? (money ? toNum(r[k]).toLocaleString() : toNum(r[k])) : ''}" placeholder="0"></div>`;
   const sh = openModal(`<h2>${isNew ? '日報を本部で入力' : '日報を修正'}：${esc(storeName(r.storeId))}　${r.date}（${dow(r.date)}）</h2>
+    <label class="flex" style="margin:8px 0"><input type="checkbox" id="seClosed" ${isClosed(r) ? 'checked' : ''}> 休業日</label>
+    <div class="row"><label>冷所温度（℃）</label><input type="text" id="seTemp" value="${r.fridgeTemp !== '' && r.fridgeTemp != null ? r.fridgeTemp : ''}" placeholder="例 5.0"></div>
     ${SALES_GROUPS.map(g => `<h3 style="margin:12px 0 4px">${esc(g.title)}</h3>${g.fields.map(([k, l]) => inp(k, l)).join('')}`).join('')}
     <h3 style="margin:12px 0 4px">照合・客数</h3>${inp('cashOverShort', '現金過不足（±）')}${RX_FIELDS.map(([k, l]) => inp(k, l + '（枚）', false)).join('')}
     <div class="field"><label>コメント</label><textarea id="seCmt">${esc(r.comment || '')}</textarea></div>
@@ -693,7 +728,7 @@ function salesEdit(r, isNew) {
     <button class="btn pri block" id="seSave">保存する</button>`);
   sh.querySelectorAll('input.money').forEach(i => i.addEventListener('blur', () => fmtMoneyInput(i)));
   sh.querySelector('#seSave').addEventListener('click', async () => {
-    const rep = { date: r.date, comment: sh.querySelector('#seCmt').value, staff: sh.querySelector('#seStaff').value };
+    const rep = { date: r.date, comment: sh.querySelector('#seCmt').value, staff: sh.querySelector('#seStaff').value, closed: sh.querySelector('#seClosed').checked ? '休業' : '', fridgeTemp: tempNum(sh.querySelector('#seTemp').value) };
     sh.querySelectorAll('.se').forEach(i => rep[i.dataset.k] = toNum(i.value));
     loading(true, '保存中…');
     try { await api('hqSaveSales', { storeId: r.storeId, report: rep }); closeModal(); toast('保存しました', 'ok'); loadSales(); }
@@ -701,8 +736,8 @@ function salesEdit(r, isNew) {
   });
 }
 function csvSales() {
-  const keys = ['date', 'storeId', 'storeName', ...SALES_GROUPS.flatMap(g => [...g.fields.map(f => f[0]), g.total]), 'insNet', 'nonInsNet', 'diff', 'cashOverShort', ...RX_FIELDS.map(f => f[0]), 'rxTotal', 'staff', 'comment', 'updatedAt'];
-  const labels = { date: '日付', storeId: '店舗ID', storeName: '店舗名', insNet: '保険売上（計）', nonInsNet: '保険外売上（計）', diff: '差額', cashOverShort: '現金過不足', rxTotal: '客数合計', staff: '入力者', comment: 'コメント', updatedAt: '更新日時' };
+  const keys = ['date', 'storeId', 'storeName', 'closed', 'fridgeTemp', ...SALES_GROUPS.flatMap(g => [...g.fields.map(f => f[0]), g.total]), 'insNet', 'nonInsNet', 'diff', 'cashOverShort', ...RX_FIELDS.map(f => f[0]), 'rxTotal', 'staff', 'comment', 'updatedAt'];
+  const labels = { date: '日付', storeId: '店舗ID', storeName: '店舗名', closed: '休業', fridgeTemp: '冷所温度', insNet: '保険売上（計）', nonInsNet: '保険外売上（計）', diff: '差額', cashOverShort: '現金過不足', rxTotal: '客数合計', staff: '入力者', comment: 'コメント', updatedAt: '更新日時' };
   SALES_GROUPS.forEach(g => { g.fields.forEach(([k, l]) => labels[k] = g.title + '_' + l); labels[g.total] = g.title + '合計'; });
   RX_FIELDS.forEach(([k, l]) => labels[k] = '客数_' + l);
   const rows = [...salesData].sort((a, b) => (a.date + a.storeId).localeCompare(b.date + b.storeId)).map(r => ({ ...r, ...calcSales(r) }));
