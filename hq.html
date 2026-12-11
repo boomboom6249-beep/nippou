@@ -178,16 +178,18 @@ const SALE_ITEMS = [
   ['goods', 'refGoods', '商品', 'non'],
   ['saleOther', 'refOther', 'その他', 'non'],
 ];
+// 並びは精算レシートの上から順（①合計 ②現金受領 ③クレジット受領 ④返品計 ⑤精算現金 ⑥部門別売上）
 const SALES_GROUPS = [
-  { title: '入金', fields: [['cash', '現金売上'], ['cashless', 'キャッシュレス'], ['receivable', '売掛'], ['inOther', 'その他']], total: 'inTotal' },
-  { title: '販売商品', fields: SALE_ITEMS.map(x => [x[0], x[2]]), total: 'saleTotal' },
-  { title: '返金対応', fields: SALE_ITEMS.map(x => [x[1], x[2]]), total: 'refTotal' },
+  { title: '入金', fields: [['cash', '現金売上'], ['cashless', 'キャッシュレス'], ['receivable', '売掛'], ['inOther', 'その他']], total: 'inTotal', receipt: '②③' },
+  { title: '返金対応', fields: SALE_ITEMS.map(x => [x[1], x[2]]), total: 'refTotal', receipt: '④' },
+  { title: '販売商品', fields: SALE_ITEMS.map(x => [x[0], x[2]]), total: 'saleTotal', receipt: '⑥' },
 ];
 // 各項目の入力説明（項目をタップすると表示）
 const SALES_HINTS = {
-  cash: 'レジ金。点検レシートの「現金」欄の金額',
-  cashless: '点検レシートのクレジット・電子マネー・QRの合計',
-  receivable: '売掛（後日支払いの患者は含まない。支払い時にレジ登録）',
+  receiptTotal: '精算レシートの「合計」の金額（①）',
+  cash: '精算レシート「合計」の下の「現金受領」（②）',
+  cashless: '精算レシートの「クレジット受領」（③）。電子マネー・QRの受領欄があれば合計',
+  receivable: '掛売の受領欄の金額（後日支払いの患者は含まない。支払い時にレジ登録）',
   inOther: '上のどれにも当てはまらない、分類が不明な場合に使用',
   insurance: '保険調剤にかかる自己負担分（一番大きい保険売上の金額）',
   insSelf: '保険証忘れなどで一時的に自費となった会計',
@@ -196,7 +198,10 @@ const SALES_HINTS = {
   goods: 'OTC以外の商品すべて',
   saleOther: '上のどれにも当てはまらない、分類が不明な場合に使用',
 };
-SALE_ITEMS.forEach(([s, rf, l]) => { SALES_HINTS[rf] = `「${l}」を返金した金額。${SALES_HINTS[s] ? '対象：' + SALES_HINTS[s] : ''}`; });
+SALE_ITEMS.forEach(([s, rf, l]) => {
+  SALES_HINTS[rf] = `精算レシート「返品計」（④）のうち「${l}」の返品分。${SALES_HINTS[s] ? '対象：' + SALES_HINTS[s] : ''}`;
+  SALES_HINTS[s] = `精算レシート「部門別売上」（⑥）の「${l}」の金額。${SALES_HINTS[s] || ''}`;
+});
 const RX_FIELDS = [['rxEndo', '主クリニック'], ['rxHome', '在宅'], ['rxOther', '面処方']];
 // 冷所温度の管理範囲（℃）。範囲外は入力時と管理簿で注意表示
 const FRIDGE_RANGE = [2, 8];
@@ -213,12 +218,13 @@ function calcSales(r) {
   const o = { date: String(r.date || ''), comment: String(r.comment || ''), staff: String(r.staff || '') };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(o.date)) throw new Error('日付が正しくありません');
   o.closed = isClosed(r) ? '休業' : ''; o.fridgeTemp = tempNum(r.fridgeTemp);
-  if (o.closed) r = { ...r, cashOverShort: 0, ...Object.fromEntries([...SALES_GROUPS.flatMap(g => g.fields.map(f => f[0])), ...RX_FIELDS.map(f => f[0])].map(k => [k, 0])) };
+  if (o.closed) r = { ...r, cashOverShort: 0, receiptTotal: 0, ...Object.fromEntries([...SALES_GROUPS.flatMap(g => g.fields.map(f => f[0])), ...RX_FIELDS.map(f => f[0])].map(k => [k, 0])) };
   SALES_GROUPS.forEach(g => { let t = 0; g.fields.forEach(([k]) => { o[k] = toNum(r[k]); t += o[k]; }); o[g.total] = t; });
   o.insNet = 0; o.nonInsNet = 0;
   SALE_ITEMS.forEach(([s, rf, , c]) => { o[c === 'ins' ? 'insNet' : 'nonInsNet'] += o[s] - o[rf]; });
   o.diff = o.inTotal - o.saleTotal; // 照合：入金合計＝販売合計（返金は科目内で相殺するため照合に含めない）
   o.cashOverShort = toNum(r.cashOverShort);
+  o.receiptTotal = toNum(r.receiptTotal); // 精算レシートの「合計」（照合用）
   let rx = 0; RX_FIELDS.forEach(([k]) => { o[k] = toNum(r[k]); rx += o[k]; }); o.rxTotal = rx;
   return o;
 }
@@ -705,7 +711,7 @@ function salesDetail(r) {
   const dl = (l, v) => `<dt>${esc(l)}</dt><dd>${v}</dd>`;
   const B = salesBySubject([r]);
   const sh = openModal(`<div class="between"><h2 style="margin:0">${esc(r.storeName || storeName(r.storeId))}　${r.date}（${dow(r.date)}）</h2><button class="btn sm pri" id="sdEdit">✏️ 修正する</button></div>
-    <dl class="dl" style="margin-top:12px"><dt>営業</dt><dd>${isClosed(r) ? '<span class="chip">休業</span>' : '営業'}</dd><dt>冷所温度</dt><dd>${r.fridgeTemp !== '' && r.fridgeTemp != null ? `<span class="${tempOut(r.fridgeTemp) ? 'chip err' : ''}">${Number(r.fridgeTemp).toFixed(1)}℃</span>` : '未入力'}</dd></dl>
+    <dl class="dl" style="margin-top:12px"><dt>営業</dt><dd>${isClosed(r) ? '<span class="chip">休業</span>' : '営業'}</dd><dt>レシート合計</dt><dd>${toNum(r.receiptTotal) ? yen(r.receiptTotal) : '未入力'}</dd><dt>冷所温度</dt><dd>${r.fridgeTemp !== '' && r.fridgeTemp != null ? `<span class="${tempOut(r.fridgeTemp) ? 'chip err' : ''}">${Number(r.fridgeTemp).toFixed(1)}℃</span>` : '未入力'}</dd></dl>
     <h3 style="margin:14px 0 6px">入金<span class="tot">${yen(r.inTotal)}</span></h3><dl class="dl">${SALES_GROUPS[0].fields.map(([k, l]) => dl(l, yen(r[k]))).join('')}</dl>
     <h3 style="margin:14px 0 6px">科目別（売上／返金／合計）</h3>
     <table class="pl" style="width:100%"><tbody>${B.rows.map(x => `<tr><td>${esc(x.label)}</td><td class="n">${yen(x.sale)}</td><td class="n">${x.ref ? yen(-x.ref) : '−'}</td><td class="n bold">${yen(x.net)}</td></tr>`).join('')}
@@ -721,6 +727,7 @@ function salesEdit(r, isNew) {
   const sh = openModal(`<h2>${isNew ? '日報を本部で入力' : '日報を修正'}：${esc(storeName(r.storeId))}　${r.date}（${dow(r.date)}）</h2>
     <label class="flex" style="margin:8px 0"><input type="checkbox" id="seClosed" ${isClosed(r) ? 'checked' : ''}> 休業日</label>
     <div class="row"><label>冷所温度（℃）</label><input type="text" id="seTemp" value="${r.fridgeTemp !== '' && r.fridgeTemp != null ? r.fridgeTemp : ''}" placeholder="例 5.0"></div>
+    ${inp('receiptTotal', '精算レシートの合計')}
     ${SALES_GROUPS.map(g => `<h3 style="margin:12px 0 4px">${esc(g.title)}</h3>${g.fields.map(([k, l]) => inp(k, l)).join('')}`).join('')}
     <h3 style="margin:12px 0 4px">照合・客数</h3>${inp('cashOverShort', '現金過不足（±）')}${RX_FIELDS.map(([k, l]) => inp(k, l + '（枚）', false)).join('')}
     <div class="field"><label>コメント</label><textarea id="seCmt">${esc(r.comment || '')}</textarea></div>
@@ -736,8 +743,8 @@ function salesEdit(r, isNew) {
   });
 }
 function csvSales() {
-  const keys = ['date', 'storeId', 'storeName', 'closed', 'fridgeTemp', ...SALES_GROUPS.flatMap(g => [...g.fields.map(f => f[0]), g.total]), 'insNet', 'nonInsNet', 'diff', 'cashOverShort', ...RX_FIELDS.map(f => f[0]), 'rxTotal', 'staff', 'comment', 'updatedAt'];
-  const labels = { date: '日付', storeId: '店舗ID', storeName: '店舗名', closed: '休業', fridgeTemp: '冷所温度', insNet: '保険売上（計）', nonInsNet: '保険外売上（計）', diff: '差額', cashOverShort: '現金過不足', rxTotal: '客数合計', staff: '入力者', comment: 'コメント', updatedAt: '更新日時' };
+  const keys = ['date', 'storeId', 'storeName', 'closed', 'fridgeTemp', 'receiptTotal', ...SALES_GROUPS.flatMap(g => [...g.fields.map(f => f[0]), g.total]), 'insNet', 'nonInsNet', 'diff', 'cashOverShort', ...RX_FIELDS.map(f => f[0]), 'rxTotal', 'staff', 'comment', 'updatedAt'];
+  const labels = { date: '日付', storeId: '店舗ID', storeName: '店舗名', closed: '休業', fridgeTemp: '冷所温度', receiptTotal: 'レシート合計', insNet: '保険売上（計）', nonInsNet: '保険外売上（計）', diff: '差額', cashOverShort: '現金過不足', rxTotal: '客数合計', staff: '入力者', comment: 'コメント', updatedAt: '更新日時' };
   SALES_GROUPS.forEach(g => { g.fields.forEach(([k, l]) => labels[k] = g.title + '_' + l); labels[g.total] = g.title + '合計'; });
   RX_FIELDS.forEach(([k, l]) => labels[k] = '客数_' + l);
   const rows = [...salesData].sort((a, b) => (a.date + a.storeId).localeCompare(b.date + b.storeId)).map(r => ({ ...r, ...calcSales(r) }));
