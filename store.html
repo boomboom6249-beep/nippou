@@ -160,6 +160,8 @@ main{max-width:640px;margin:0 auto;padding:12px 12px 150px}
   #printArea .stamp{display:flex;justify-content:flex-end;gap:0;margin-top:4mm}
   #printArea .stamp div{border:1px solid #444;width:24mm;height:24mm;font-size:8.5pt;text-align:center;padding-top:1mm}
 }
+.rno{display:inline-block;font-size:12px;font-weight:700;color:#fff;background:var(--pri);border-radius:99px;padding:1px 8px;margin-left:4px;vertical-align:1px}
+.recguide{background:var(--pri2);color:#145c48;font-size:13px;border-radius:10px;padding:9px 12px;margin-bottom:12px}
 </style>
 </head>
 <body>
@@ -185,25 +187,37 @@ main{max-width:640px;margin:0 auto;padding:12px 12px 150px}
     <div class="tempwarn hidden" id="frWarn"></div>
   </div>
   <div id="salesOpen">
-  <div id="salesGroups"></div>
+  <div class="recguide">精算レシートの<b>上から順に</b>入力します。丸数字はレシートの欄の番号です（入力ガイド参照）</div>
+  <div class="card">
+    <h3><span>精算レシートの合計 <span class="rno">①</span></span></h3>
+    <div class="row"><label for="f_receiptTotal" class="hl-lbl" data-h="receiptTotal">合計 <span class="qi">?</span></label><input type="text" inputmode="numeric" class="money sf" id="f_receiptTotal" data-k="receiptTotal" placeholder="0"></div>
+    <div class="fhint hidden" id="h_receiptTotal"></div>
+  </div>
+  <div id="grp_inTotal"></div>
+  <div id="grp_refTotal"></div>
+  <div class="card">
+    <h3><span>現金過不足 <span class="rno">⑤</span></span></h3>
+    <div class="row">
+      <label for="f_cashOverShort">現金過不足</label>
+      <button type="button" class="btn pm" id="osSign">＋</button>
+      <input type="text" inputmode="numeric" class="money" id="f_cashOverShort" placeholder="0">
+    </div>
+    <div class="hint">「精算現金」（数えた現金）−「釣銭準備金」が、②現金受領と合わないときだけ差額を入力（多い＝＋／少ない＝−）</div>
+  </div>
+  <div id="grp_saleTotal"></div>
   <div class="card">
     <h3>照合チェック</h3>
     <div class="check" style="margin-top:8px">
-      <span>入金合計</span><span class="v" id="ckIn">¥0</span>
-      <span>販売合計</span><span class="v" id="ckNet">¥0</span>
+      <span>レシート合計 ①</span><span class="v" id="ckRt">−</span>
+      <span>入金合計（②③）</span><span class="v" id="ckIn">¥0</span>
+      <span>販売合計（⑥）</span><span class="v" id="ckNet">¥0</span>
     </div>
     <div class="check" style="margin-top:6px;font-size:13px;color:var(--sub)">
       <span>保険売上（計）※返金控除後</span><span class="v" id="ckIns">¥0</span>
       <span>保険外売上（計）※返金控除後</span><span class="v" id="ckNon">¥0</span>
     </div>
     <div class="diffbox ok" id="ckDiff"><span>差額</span><span>¥0</span></div>
-    <div class="hint">返金は同じ科目の中で差し引くため、照合（入金合計＝販売合計）には含めません</div>
-    <div class="row" style="margin-top:8px">
-      <label for="f_cashOverShort">現金過不足</label>
-      <button type="button" class="btn pm" id="osSign">＋</button>
-      <input type="text" inputmode="numeric" class="money" id="f_cashOverShort" placeholder="0">
-    </div>
-    <div class="hint">レジ現金を数えて理論値と合わない場合のみ入力（多い＝＋／少ない＝−）</div>
+    <div class="hint" id="ckHint">入金合計と販売合計が、どちらもレシートの合計と同じになれば一致です。返金は同じ科目の中で差し引くため照合には含めません</div>
   </div>
   <div class="card">
     <h3>客数（処方箋枚数）<span class="tot" id="rxTotal">0枚</span></h3>
@@ -383,16 +397,18 @@ const SALE_ITEMS = [
   ['goods', 'refGoods', '商品', 'non'],
   ['saleOther', 'refOther', 'その他', 'non'],
 ];
+// 並びは精算レシートの上から順（①合計 ②現金受領 ③クレジット受領 ④返品計 ⑤精算現金 ⑥部門別売上）
 const SALES_GROUPS = [
-  { title: '入金', fields: [['cash', '現金売上'], ['cashless', 'キャッシュレス'], ['receivable', '売掛'], ['inOther', 'その他']], total: 'inTotal' },
-  { title: '販売商品', fields: SALE_ITEMS.map(x => [x[0], x[2]]), total: 'saleTotal' },
-  { title: '返金対応', fields: SALE_ITEMS.map(x => [x[1], x[2]]), total: 'refTotal' },
+  { title: '入金', fields: [['cash', '現金売上'], ['cashless', 'キャッシュレス'], ['receivable', '売掛'], ['inOther', 'その他']], total: 'inTotal', receipt: '②③' },
+  { title: '返金対応', fields: SALE_ITEMS.map(x => [x[1], x[2]]), total: 'refTotal', receipt: '④' },
+  { title: '販売商品', fields: SALE_ITEMS.map(x => [x[0], x[2]]), total: 'saleTotal', receipt: '⑥' },
 ];
 // 各項目の入力説明（項目をタップすると表示）
 const SALES_HINTS = {
-  cash: 'レジ金。点検レシートの「現金」欄の金額',
-  cashless: '点検レシートのクレジット・電子マネー・QRの合計',
-  receivable: '売掛（後日支払いの患者は含まない。支払い時にレジ登録）',
+  receiptTotal: '精算レシートの「合計」の金額（①）',
+  cash: '精算レシート「合計」の下の「現金受領」（②）',
+  cashless: '精算レシートの「クレジット受領」（③）。電子マネー・QRの受領欄があれば合計',
+  receivable: '掛売の受領欄の金額（後日支払いの患者は含まない。支払い時にレジ登録）',
   inOther: '上のどれにも当てはまらない、分類が不明な場合に使用',
   insurance: '保険調剤にかかる自己負担分（一番大きい保険売上の金額）',
   insSelf: '保険証忘れなどで一時的に自費となった会計',
@@ -401,7 +417,10 @@ const SALES_HINTS = {
   goods: 'OTC以外の商品すべて',
   saleOther: '上のどれにも当てはまらない、分類が不明な場合に使用',
 };
-SALE_ITEMS.forEach(([s, rf, l]) => { SALES_HINTS[rf] = `「${l}」を返金した金額。${SALES_HINTS[s] ? '対象：' + SALES_HINTS[s] : ''}`; });
+SALE_ITEMS.forEach(([s, rf, l]) => {
+  SALES_HINTS[rf] = `精算レシート「返品計」（④）のうち「${l}」の返品分。${SALES_HINTS[s] ? '対象：' + SALES_HINTS[s] : ''}`;
+  SALES_HINTS[s] = `精算レシート「部門別売上」（⑥）の「${l}」の金額。${SALES_HINTS[s] || ''}`;
+});
 const RX_FIELDS = [['rxEndo', '主クリニック'], ['rxHome', '在宅'], ['rxOther', '面処方']];
 // 冷所温度の管理範囲（℃）。範囲外は入力時と管理簿で注意表示
 const FRIDGE_RANGE = [2, 8];
@@ -418,12 +437,13 @@ function calcSales(r) {
   const o = { date: String(r.date || ''), comment: String(r.comment || ''), staff: String(r.staff || '') };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(o.date)) throw new Error('日付が正しくありません');
   o.closed = isClosed(r) ? '休業' : ''; o.fridgeTemp = tempNum(r.fridgeTemp);
-  if (o.closed) r = { ...r, cashOverShort: 0, ...Object.fromEntries([...SALES_GROUPS.flatMap(g => g.fields.map(f => f[0])), ...RX_FIELDS.map(f => f[0])].map(k => [k, 0])) };
+  if (o.closed) r = { ...r, cashOverShort: 0, receiptTotal: 0, ...Object.fromEntries([...SALES_GROUPS.flatMap(g => g.fields.map(f => f[0])), ...RX_FIELDS.map(f => f[0])].map(k => [k, 0])) };
   SALES_GROUPS.forEach(g => { let t = 0; g.fields.forEach(([k]) => { o[k] = toNum(r[k]); t += o[k]; }); o[g.total] = t; });
   o.insNet = 0; o.nonInsNet = 0;
   SALE_ITEMS.forEach(([s, rf, , c]) => { o[c === 'ins' ? 'insNet' : 'nonInsNet'] += o[s] - o[rf]; });
   o.diff = o.inTotal - o.saleTotal; // 照合：入金合計＝販売合計（返金は科目内で相殺するため照合に含めない）
   o.cashOverShort = toNum(r.cashOverShort);
+  o.receiptTotal = toNum(r.receiptTotal); // 精算レシートの「合計」（照合用）
   let rx = 0; RX_FIELDS.forEach(([k]) => { o[k] = toNum(r[k]); rx += o[k]; }); o.rxTotal = rx;
   return o;
 }
@@ -834,11 +854,12 @@ $$('.nav button').forEach(b => b.addEventListener('click', () => {
 /* ===== 売上日報 ===== */
 let salesToken = 0, osNeg = false;
 function buildSalesForm() {
-  $('#salesGroups').innerHTML = SALES_GROUPS.map(g => `
-    <div class="card"><h3>${esc(g.title)}<span class="tot" id="t_${g.total}">¥0</span></h3>${g.total === 'refTotal' ? '<div class="hint" style="margin:2px 0 4px">返金した金額を、売上と同じ科目に入力（プラスの数字で）</div>' : ''}
+  $('#h_receiptTotal').textContent = SALES_HINTS.receiptTotal;
+  SALES_GROUPS.forEach(g => $('#grp_' + g.total).innerHTML = `
+    <div class="card"><h3><span>${esc(g.title)} <span class="rno">${g.receipt}</span></span><span class="tot" id="t_${g.total}">¥0</span></h3>${g.total === 'refTotal' ? '<div class="hint" style="margin:2px 0 4px">「返品計」（④）が0円なら入力なし。返品した科目の欄にプラスの数字で入力</div>' : g.total === 'saleTotal' ? '<div class="hint" style="margin:2px 0 4px">「部門別売上」（⑥）の各部門の金額を、同じ名前の欄に入力（税抜ではなく税込）</div>' : '<div class="hint" style="margin:2px 0 4px">「合計」の下の受領欄（②現金受領・③クレジット受領）</div>'}
     ${g.fields.map(([k, l]) => `<div class="row"><label for="f_${k}" class="hl-lbl" data-h="${k}">${esc(l)}${SALES_HINTS[k] ? ' <span class="qi">?</span>' : ''}</label><input type="text" inputmode="numeric" class="money sf" id="f_${k}" data-k="${k}" placeholder="0"></div>
       ${SALES_HINTS[k] ? `<div class="fhint hidden" id="h_${k}">${esc(SALES_HINTS[k])}</div>` : ''}`).join('')}
-    </div>`).join('');
+    </div>`);
   $('#rxRows').innerHTML = RX_FIELDS.map(([k, l]) => `
     <div class="row"><label for="f_${k}">${esc(l)}</label><div class="stepper">
       <button type="button" data-step="-1" data-for="${k}">−</button>
@@ -884,13 +905,22 @@ function tempCheck() {
   w.classList.toggle('hidden', !tempOut(t));
   w.textContent = tempOut(t) ? `管理範囲（${FRIDGE_RANGE[0]}〜${FRIDGE_RANGE[1]}℃）の外です。温度計と冷蔵庫の状態を確認し、対応をコメントに記入してください` : '';
 }
+// 照合：レシート合計があれば 入金合計・販売合計 それぞれと比べる。なければ 入金合計−販売合計
+function checkReceipt(o) {
+  if (!o.receiptTotal) return { ok: o.diff === 0, amount: o.diff, label: '差額（入金−販売）要確認' };
+  const dIn = o.inTotal - o.receiptTotal, dSale = o.saleTotal - o.receiptTotal;
+  if (dIn === 0 && dSale === 0) return { ok: true, amount: 0 };
+  if (dIn !== 0) return { ok: false, amount: dIn, label: '入金合計がレシート合計と違います' };
+  return { ok: false, amount: dSale, label: '販売合計がレシート合計と違います' };
+}
 function recalc() {
   const o = calcSales({ ...readSales(), date: $('#sDate').value || '2000-01-01' });
   SALES_GROUPS.forEach(g => $('#t_' + g.total).textContent = yen(o[g.total]));
   $('#ckIn').textContent = yen(o.inTotal); $('#ckNet').textContent = yen(o.saleTotal);
   $('#ckIns').textContent = yen(o.insNet); $('#ckNon').textContent = yen(o.nonInsNet);
-  const d = $('#ckDiff'); d.className = 'diffbox ' + (o.diff === 0 ? 'ok' : 'ng');
-  d.innerHTML = `<span>差額${o.diff === 0 ? '（一致）' : '（要確認）'}</span><span>${yen(o.diff)}</span>`;
+  $('#ckRt').textContent = o.receiptTotal ? yen(o.receiptTotal) : '未入力';
+  const ck = checkReceipt(o), d = $('#ckDiff'); d.className = 'diffbox ' + (ck.ok ? 'ok' : 'ng');
+  d.innerHTML = `<span>${ck.ok ? '差額（一致）' : esc(ck.label)}</span><span>${yen(ck.amount)}</span>`;
   $('#rxTotal').textContent = o.rxTotal + '枚'; if (!$('#sClosed').checked) $('#barSale').textContent = yen(o.saleTotal);
   return o;
 }
@@ -924,6 +954,9 @@ $('#sSubmit').addEventListener('click', async () => {
   if (tempOut(r.fridgeTemp) && !confirm(`冷所温度 ${r.fridgeTemp}℃ は管理範囲（${FRIDGE_RANGE[0]}〜${FRIDGE_RANGE[1]}℃）の外です。コメントに対応を記入しましたか？\nこのまま報告しますか？`)) return;
   if (r.closed && !confirm(`${r.date} を休業日として報告します。よろしいですか？`)) return;
   if (!r.closed && o.inTotal === 0 && o.saleTotal === 0 && o.rxTotal === 0 && !confirm('金額・客数がすべて0です。休業日なら「この日は休業日」にチェックしてください。\nこのまま報告しますか？')) return;
+  const ck = checkReceipt(o);
+  if (!r.closed && o.receiptTotal === 0 && !confirm('精算レシートの合計（①）が未入力です。このまま報告しますか？')) return;
+  if (!r.closed && !ck.ok && o.diff === 0 && !confirm(`${ck.label}（差額 ${yen(ck.amount)}）。\nこのまま報告しますか？`)) return;
   if (!r.closed && o.diff !== 0 && !confirm(`入金合計と販売合計に ${yen(o.diff)} の差額があります。\nこのまま報告しますか？`)) return;
   if (r.date > todayStr() && !confirm('未来の日付です。このまま報告しますか？')) return;
   loading(true, '送信中…');
